@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloud IU - Bucket Storage</title>
+<style>
+:root{--teal:#0f7b6c;--teal-d:#0b5f53;--tint:#e3f1ee;--bg:#eef1f0;--card:#fff;--line:#d9dfdd;--tx:#1d2724;--mu:#6b7773;--red:#c0392b}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,"Segoe UI",Roboto,sans-serif;color:var(--tx);background:var(--bg);height:100vh;display:flex}
+aside{width:230px;background:#f8faf9;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:16px 12px;flex-shrink:0}
+aside h1{font-size:15px;margin:0 0 12px 4px}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:#fff;color:var(--tx);border-radius:6px;padding:6px 12px}
+button:hover{background:#f2f5f4}
+button.pri{background:var(--teal);border-color:var(--teal);color:#fff;font-weight:600}
+button.pri:hover{background:var(--teal-d)}
+button.danger{color:var(--red)}
+button:focus-visible,input:focus-visible,.row:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+#bucketList{flex:1;overflow:auto;margin:12px 0}
+.b{display:flex;justify-content:space-between;width:100%;border:0;background:none;text-align:left;padding:8px;border-radius:6px;font-size:13px}
+.b:hover{background:#edf2f1}.b.on{background:var(--tint);color:var(--teal-d);font-weight:600}
+.b span{color:var(--mu);font-size:11px;font-weight:400}
+#total{font-size:11px;color:var(--mu)}
+main{flex:1;display:flex;flex-direction:column;padding:16px 20px;min-width:0}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.bar h2{flex:1;margin:0;font-size:15px;color:var(--teal);font-weight:600;min-width:120px}
+.bar input{padding:6px 10px;border:1px solid var(--line);border-radius:6px;width:190px;font:inherit}
+#crumb{margin:10px 0 4px;font-size:12px;color:var(--mu)}
+#crumb a{color:var(--teal);cursor:pointer;text-decoration:underline}
+#drop{margin:8px 0;padding:10px;text-align:center;font-size:12px;color:var(--mu);border:1.5px dashed #b7c7c2;border-radius:8px}
+#drop.over{background:var(--tint);border-color:var(--teal);color:var(--teal-d)}
+#list{flex:1;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:8px}
+.row{display:grid;grid-template-columns:34px 1fr 90px 130px 70px;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid #eef1f0}
+.row:last-child{border:0}.row.f{cursor:pointer}.row.f:hover,.row.fl:hover{background:#f6faf9}
+.row small{color:var(--mu)}.ic{width:26px;height:26px;border-radius:5px;display:grid;place-items:center;font-size:9px;font-weight:700;background:var(--tint);color:var(--teal-d)}
+.ic.d{background:#fdf0cf;color:#8a6200}.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.path{display:block;font-size:11px;color:var(--mu)}
+.empty{padding:50px 20px;text-align:center;color:var(--mu)}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1d2724;color:#fff;padding:8px 16px;border-radius:6px;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.show{opacity:1}
+dialog{border:1px solid var(--line);border-radius:10px;padding:20px;width:min(360px,92vw)}
+dialog::backdrop{background:rgba(0,0,0,.35)}
+dialog h3{margin:0 0 8px;font-size:15px}dialog p{margin:0 0 10px;color:var(--mu)}
+dialog input{width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:6px;font:inherit;margin-bottom:6px}
+.err{color:var(--red);font-size:12px;min-height:16px;margin-bottom:6px}
+.acts{display:flex;justify-content:flex-end;gap:8px}
+@media(max-width:700px){body{flex-direction:column;height:auto;min-height:100vh}aside{width:auto;border:0;border-bottom:1px solid var(--line)}#bucketList{max-height:150px}.row{grid-template-columns:34px 1fr 60px 50px}.row .dt{display:none}}
+</style>
+</head>
+<body>
+<aside>
+  <h1>Cloud IU</h1>
+  <button class="pri" id="btnBucket">Buat bucket</button>
+  <div id="bucketList"></div>
+  <div id="total"></div>
+</aside>
+<main>
+  <div class="bar">
+    <h2 id="title">-</h2>
+    <input id="q" type="search" placeholder="Cari nama..." aria-label="Cari file atau folder">
+    <button id="btnFolder">Folder baru</button>
+    <button class="pri" id="btnUpload">Unggah file</button>
+    <button class="danger" id="btnDel">Hapus bucket</button>
+    <input id="file" type="file" multiple hidden accept=".pdf,.docx,.xlsx,.jpg,.jpeg">
+  </div>
+  <div id="crumb"></div>
+  <div id="drop"></div>
+  <div id="list"></div>
+</main>
+<div id="toast" role="status"></div>
+<dialog id="dlg">
+  <h3 id="dT"></h3><p id="dP"></p>
+  <input id="dI" autocomplete="off"><div class="err" id="dE"></div>
+  <div class="acts"><button id="dC">Batal</button><button class="pri" id="dO">OK</button></div>
+</dialog>
+
+<script>
+// ===== Data layer (IndexedDB) =====
+const ALLOWED = ['pdf','docx','xlsx','jpg','jpeg'];
+const SEED = {
+  'bucket-akademik':['Data_Mahasiswa','Data_Nilai','Kartu_Rencana_Studi','Transkrip_Nilai'],
+  'bucket-dosen':['Data_Dosen','RPS','Materi_Pengajaran'],
+  'bucket-materi':['Materi_Kuliah','Modul_Praktikum','Soal_Latihan'],
+  'bucket-administrasi':['Surat_Masuk','Surat_Keluar','Laporan_Keuangan'],
+  'bucket-arsip':['Arsip_2024','Arsip_2025','Arsip_2026']
+};
+let db, buckets = [], items = [], cur = null, path = '';
+const $ = id => document.getElementById(id);
+
+function openDB(){
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('bucket-storage', 1);
+    r.onupgradeneeded = () => {
+      r.result.createObjectStore('buckets', {keyPath:'name'});
+      r.result.createObjectStore('items', {keyPath:'id'});
+    };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+const tx = (s, mode, fn) => new Promise((res, rej) => {
+  const t = db.transaction(s, mode), out = fn(t);
+  t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error);
+});
+const getAll = s => tx(s, 'readonly', t => t.objectStore(s).getAll());
+const put = (s, v) => tx(s, 'readwrite', t => t.objectStore(s).put(v));
+const del = (s, k) => tx(s, 'readwrite', t => t.objectStore(s).delete(k));
+
+async function load(){
+  buckets = await getAll('buckets'); items = await getAll('items');
+  if (!buckets.length){            // first run: create 5 default buckets + folders
+    for (const [b, folders] of Object.entries(SEED)){
+      await put('buckets', {name:b});
+      for (const f of folders) await put('items', mkFolder(b, '', f));
+    }
+    buckets = await getAll('buckets'); items = await getAll('items');
+  }
+  buckets.sort((a,b) => a.name.localeCompare(b.name));
+}
+const mkFolder = (b, parent, name) => ({id:`${b}|${parent}|${name}`, bucket:b, parent, name, kind:'folder', date:Date.now()});
+
+// ===== Helpers =====
+const esc = s => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => n < 1024 ? n+' B' : n < 1048576 ? (n/1024).toFixed(1)+' KB' : (n/1048576).toFixed(1)+' MB';
+const files = b => items.filter(i => i.bucket === b && i.kind === 'file');
+let tt; function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(tt); tt=setTimeout(()=>t.classList.remove('show'),2600); }
+
+function ask({title, text='', input=false, value='', ok='OK', validate}){
+  return new Promise(res => {
+    const d=$('dlg'); $('dT').textContent=title; $('dP').textContent=text;
+    const i=$('dI'); i.style.display=input?'':'none'; i.value=value; $('dE').textContent='';
+    $('dO').textContent=ok;
+    const done = v => { d.close(); $('dO').onclick=$('dC').onclick=i.onkeydown=null; res(v); };
+    const submit = () => {
+      if(!input) return done(true);
+      const v=i.value.trim(), e=validate&&validate(v);
+      if(e){ $('dE').textContent=e; return; } done(v);
+    };
+    $('dO').onclick=submit; $('dC').onclick=()=>done(null);
+    i.onkeydown=e=>{ if(e.key==='Enter'){e.preventDefault();submit();} };
+    d.oncancel=()=>done(null); d.showModal(); if(input) i.focus();
+  });
+}
+
+// ===== Render =====
+function render(){
+  const total = items.filter(i=>i.kind==='file').reduce((s,i)=>s+i.size,0);
+  $('total').textContent = `Total terpakai: ${fmt(total)} di ${buckets.length} bucket`;
+  $('bucketList').innerHTML = buckets.map(b =>
+    `<button class="b ${b.name===cur?'on':''}" data-b="${esc(b.name)}">${esc(b.name)}<span>${files(b.name).length}</span></button>`).join('');
+  const has = !!cur;
+  ['btnFolder','btnUpload','btnDel','q'].forEach(id => $(id).disabled = !has);
+  $('title').textContent = cur || 'Belum ada bucket';
+  if(!has){ $('crumb').innerHTML=''; $('drop').textContent=''; $('list').innerHTML='<div class="empty">Buat bucket untuk mulai menyimpan file.</div>'; return; }
+
+  const q = $('q').value.trim().toLowerCase();
+  const parts = path ? path.split('/') : [];
+  $('crumb').innerHTML = q ? `Hasil pencarian "${esc(q)}" di ${esc(cur)}` :
+    `<a data-p="">${esc(cur)}</a>` + parts.map((p,i)=>` / <a data-p="${esc(parts.slice(0,i+1).join('/'))}">${esc(p)}</a>`).join('');
+  $('drop').innerHTML = `Seret file ke sini untuk mengunggah ke <b>${esc(cur)}/${esc(path)}</b>${path?'/':''}`;
+
+  let list = items.filter(i => i.bucket===cur && (q ? i.name.toLowerCase().includes(q) : i.parent===path));
+  list.sort((a,b) => (a.kind===b.kind ? a.name.localeCompare(b.name) : a.kind==='folder'?-1:1));
+  if(!list.length){
+    $('list').innerHTML = `<div class="empty">${q ? 'Tidak ada file atau folder yang cocok dengan kata kunci.' : 'Folder ini kosong. Unggah file atau buat folder baru.'}</div>`; return;
+  }
+  $('list').innerHTML = list.map(i => {
+    const ext = i.kind==='folder' ? 'DIR' : i.name.split('.').pop().toUpperCase().slice(0,4);
+    const loc = q ? `<span class="path">${esc(i.parent || '(root)')}</span>` : '';
+    return `<div class="row f" tabindex="0" data-id="${esc(i.id)}">
+      <div class="ic ${i.kind==='folder'?'d':''}">${ext}</div>
+      <div class="nm">${esc(i.name)}${loc}</div>
+      <small>${i.kind==='file'?fmt(i.size):'Folder'}</small>
+      <small class="dt">${new Date(i.date).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'})}</small>
+      <button class="danger" data-del="${esc(i.id)}" aria-label="Hapus ${esc(i.name)}">Hapus</button></div>`;
+  }).join('');
+}
+
+// ===== Actions =====
+function openItem(id){
+  const it = items.find(i=>i.id===id); if(!it) return;
+  if(it.kind==='folder'){ $('q').value=''; path = it.parent ? it.parent+'/'+it.name : it.name; render(); }
+  else { const u = URL.createObjectURL(it.blob); window.open(u,'_blank'); setTimeout(()=>URL.revokeObjectURL(u),60000); }
+}
+async function removeItem(id){
+  const it = items.find(i=>i.id===id); if(!it) return;
+  if(!await ask({title:`Hapus ${it.kind==='folder'?'folder':'file'}?`, text:`"${it.name}" akan dihapus permanen.`, ok:'Hapus'})) return;
+  const full = it.parent ? it.parent+'/'+it.name : it.name;
+  const gone = items.filter(x => x.id===id || (it.kind==='folder' && x.bucket===it.bucket && (x.parent===full || x.parent.startsWith(full+'/'))));
+  for(const g of gone) await del('items', g.id);
+  items = items.filter(x => !gone.includes(x)); render(); toast('Berhasil dihapus');
+}
+async function upload(fileList){
+  if(!cur) return; let ok=0, bad=[];
+  for(const f of fileList){
+    const ext = f.name.split('.').pop().toLowerCase();
+    if(!ALLOWED.includes(ext)){ bad.push(f.name); continue; }
+    const it = {id:`${cur}|${path}|${f.name}`, bucket:cur, parent:path, name:f.name, kind:'file', size:f.size, mime:f.type, blob:f, date:Date.now()};
+    await put('items', it); items = items.filter(x=>x.id!==it.id); items.push(it); ok++;
+  }
+  render();
+  toast(bad.length ? `${ok} file terunggah. Format tidak didukung: ${bad.join(', ')} (hanya PDF, DOCX, XLSX, JPG)` : `${ok} file berhasil diunggah ke ${cur}/${path}`);
+}
+
+$('btnBucket').onclick = async () => {
+  const n = await ask({title:'Buat bucket', text:'Gunakan huruf kecil, angka, dan tanda hubung (-).', input:true, ok:'Buat',
+    validate:v => !/^[a-z0-9][a-z0-9-]{2,39}$/.test(v) ? 'Nama 3-40 karakter: huruf kecil, angka, tanda hubung.' : buckets.some(b=>b.name===v) ? 'Nama bucket sudah dipakai.' : ''});
+  if(!n) return; await put('buckets',{name:n}); buckets.push({name:n}); buckets.sort((a,b)=>a.name.localeCompare(b.name));
+  cur=n; path=''; $('q').value=''; render(); toast(`Bucket ${n} dibuat`);
+};
+$('btnFolder').onclick = async () => {
+  const n = await ask({title:'Folder baru', text:`Dibuat di ${cur}/${path}`, input:true, ok:'Buat',
+    validate:v => !/^[A-Za-z0-9_ .-]{1,60}$/.test(v) ? 'Gunakan huruf, angka, spasi, _ atau - (maks. 60).' : items.some(i=>i.bucket===cur&&i.parent===path&&i.name===v) ? 'Nama sudah ada di folder ini.' : ''});
+  if(!n) return; const f = mkFolder(cur, path, n); await put('items', f); items.push(f); render(); toast('Folder dibuat');
+};
+$('btnDel').onclick = async () => {
+  if(!await ask({title:'Hapus bucket?', text:`Bucket "${cur}" beserta seluruh isinya akan dihapus permanen.`, ok:'Hapus bucket'})) return;
+  for(const i of items.filter(i=>i.bucket===cur)) await del('items', i.id);
+  await del('buckets', cur); items = items.filter(i=>i.bucket!==cur); buckets = buckets.filter(b=>b.name!==cur);
+  toast(`Bucket ${cur} dihapus`); cur = buckets[0]?.name || null; path=''; render();
+};
+$('btnUpload').onclick = () => $('file').click();
+$('file').onchange = e => { upload([...e.target.files]); e.target.value=''; };
+$('q').oninput = render;
+$('bucketList').onclick = e => { const b=e.target.closest('[data-b]'); if(b){ cur=b.dataset.b; path=''; $('q').value=''; render(); } };
+$('crumb').onclick = e => { const a=e.target.closest('[data-p]'); if(a){ path=a.dataset.p; render(); } };
+$('list').onclick = e => {
+  const d=e.target.closest('[data-del]'); if(d) return removeItem(d.dataset.del);
+  const r=e.target.closest('.row'); if(r) openItem(r.dataset.id);
+};
+$('list').onkeydown = e => { if(e.key==='Enter'){ const r=e.target.closest('.row'); if(r) openItem(r.dataset.id); } };
+
+// Drag & drop (works on whole page)
+['dragenter','dragover'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); if(cur) $('drop').classList.add('over'); }));
+['dragleave','drop'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); $('drop').classList.remove('over'); }));
+document.addEventListener('drop', e => { if(e.dataTransfer.files.length) upload([...e.dataTransfer.files]); });
+
+// Init
+(async()=>{ db = await openDB(); await load(); cur = buckets[0]?.name || null; render(); })();
+</script>
+</body>
+</html>
